@@ -41,8 +41,25 @@ pub struct GridImportedInstance {
     info_hash: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridImportBytesFile {
+    name: String,
+    bytes: Vec<u8>,
+}
+
+enum TorrentImportSource {
+    Path(std::path::PathBuf),
+    Bytes(Vec<u8>),
+}
+
+struct TorrentImportFile {
+    name: String,
+    source: TorrentImportSource,
+}
+
 async fn import_torrent_files(
-    paths: Vec<std::path::PathBuf>,
+    files: Vec<TorrentImportFile>,
     config: &GridImportSettings,
     state: &AppState,
     app: &AppHandle,
@@ -56,7 +73,7 @@ async fn import_torrent_files(
     let now = now_secs();
 
     // Reserve the whole range up front so concurrent imports cannot claim the same ids.
-    let count = u32::try_from(paths.len()).unwrap_or(u32::MAX);
+    let count = u32::try_from(files.len()).unwrap_or(u32::MAX);
     let base_id = {
         let mut next_id = state.next_instance_id.write().await;
         let base_id = *next_id;
@@ -70,11 +87,14 @@ async fn import_torrent_files(
     };
 
     let parsed = tokio::task::spawn_blocking(move || {
-        paths
+        files
             .into_iter()
-            .map(|path| {
-                let result = TorrentInfo::from_file_summary(&path);
-                (path, result)
+            .map(|file| {
+                let result = match file.source {
+                    TorrentImportSource::Path(path) => TorrentInfo::from_file_summary(path),
+                    TorrentImportSource::Bytes(bytes) => TorrentInfo::from_bytes_summary(&bytes),
+                };
+                (file.name, result)
             })
             .collect::<Vec<_>>()
     })
@@ -94,11 +114,11 @@ async fn import_torrent_files(
     let client = state.http_client().await;
     let mut prepared = Vec::new();
 
-    for (index, (path, result)) in parsed.into_iter().enumerate() {
+    for (index, (name, result)) in parsed.into_iter().enumerate() {
         let torrent = match result {
             Ok(torrent) => torrent,
             Err(error) => {
-                errors.push(format!("{}: {error}", path.display()));
+                errors.push(format!("{name}: {error}"));
                 continue;
             }
         };
@@ -107,12 +127,12 @@ async fn import_torrent_files(
         let torrent_info_hash = torrent.info_hash;
 
         if !seen_hashes.insert(torrent_info_hash) {
-            duplicates.push(format!("{}: duplicate in import batch", path.display()));
+            duplicates.push(format!("{name}: duplicate in import batch"));
             continue;
         }
 
         if existing_hashes.contains(&torrent_info_hash) {
-            duplicates.push(format!("{}: already imported", path.display()));
+            duplicates.push(format!("{name}: already imported"));
             continue;
         }
 
@@ -134,7 +154,7 @@ async fn import_torrent_files(
         };
 
         let Ok(offset) = u32::try_from(index) else {
-            errors.push(format!("{}: too many torrents in one import", path.display()));
+            errors.push(format!("{name}: too many torrents in one import"));
             continue;
         };
         let instance_id = base_id.saturating_add(offset);
@@ -292,7 +312,14 @@ pub async fn grid_import_folder(
     torrent_paths.sort();
     log_and_emit!(&app, info, "Found {} .torrent files", torrent_paths.len());
 
-    let result = import_torrent_files(torrent_paths, &config, &state, &app).await;
+    let files = torrent_paths
+        .into_iter()
+        .map(|path| TorrentImportFile {
+            name: path.display().to_string(),
+            source: TorrentImportSource::Path(path),
+        })
+        .collect();
+    let result = import_torrent_files(files, &config, &state, &app).await;
     log_and_emit!(
         &app,
         info,
@@ -313,9 +340,43 @@ pub async fn grid_import_files(
 ) -> Result<GridImportResponse, String> {
     log_and_emit!(&app, info, "Grid importing {} files", paths.len());
 
-    let torrent_paths: Vec<std::path::PathBuf> =
-        paths.iter().map(std::path::PathBuf::from).collect();
-    let result = import_torrent_files(torrent_paths, &config, &state, &app).await;
+    let files = paths
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .map(|path| TorrentImportFile {
+            name: path.display().to_string(),
+            source: TorrentImportSource::Path(path),
+        })
+        .collect();
+    let result = import_torrent_files(files, &config, &state, &app).await;
+    log_and_emit!(
+        &app,
+        info,
+        "Grid import complete: {} imported, {} errors",
+        result.imported.len(),
+        result.errors.len()
+    );
+
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn grid_import_bytes(
+    files: Vec<GridImportBytesFile>,
+    config: GridImportSettings,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<GridImportResponse, String> {
+    log_and_emit!(&app, info, "Grid importing {} files from content URIs", files.len());
+
+    let files = files
+        .into_iter()
+        .map(|file| TorrentImportFile {
+            name: file.name,
+            source: TorrentImportSource::Bytes(file.bytes),
+        })
+        .collect();
+    let result = import_torrent_files(files, &config, &state, &app).await;
     log_and_emit!(
         &app,
         info,

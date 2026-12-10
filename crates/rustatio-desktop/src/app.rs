@@ -85,6 +85,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(mcp::plugin())
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
@@ -119,6 +120,7 @@ pub fn run() {
             commands::detect_linux_package_type,
             commands::grid_import_folder,
             commands::grid_import_files,
+            commands::grid_import_bytes,
             commands::grid_start,
             commands::grid_stop,
             commands::grid_pause,

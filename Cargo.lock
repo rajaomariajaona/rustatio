@@ -3896,6 +3896,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-mcp-commands",
  "tauri-plugin-os",
  "tauri-plugin-process",

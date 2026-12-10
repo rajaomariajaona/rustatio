@@ -1097,17 +1097,40 @@ const tauriApi = {
   },
   // Grid operations
   gridImport: async (files, config = {}) => {
-    // For Tauri desktop, convert File objects to paths via dialog if needed
-    // Files from Tauri's file dialog come with path property
-    const paths = files.map(f => f.path || f.name).filter(p => p && !p.startsWith('blob:'));
-    if (paths.length === 0) {
+    const contentFiles = files.filter(f => f.path?.startsWith('content://'));
+    const paths = files
+      .filter(f => !f.path?.startsWith('content://'))
+      .map(f => f.path || f.name)
+      .filter(p => p && !p.startsWith('blob:'));
+    if (paths.length === 0 && contentFiles.length === 0) {
       return {
         imported: [],
         errors: ['No valid file paths available. Use folder import or file dialog.'],
       };
     }
     const { invoke } = await import('@tauri-apps/api/core');
-    return invoke('grid_import_files', { paths, config });
+    const results = [];
+    if (paths.length > 0) {
+      results.push(await invoke('grid_import_files', { paths, config }));
+    }
+    if (contentFiles.length > 0) {
+      const { readFile } = await import('@tauri-apps/plugin-fs');
+      const importedFiles = await Promise.all(
+        contentFiles.map(async file => ({
+          name: file.name,
+          bytes: Array.from(await readFile(file.path)),
+        }))
+      );
+      results.push(await invoke('grid_import_bytes', { files: importedFiles, config }));
+    }
+    return results.reduce(
+      (total, result) => ({
+        imported: [...total.imported, ...(result.imported || [])],
+        duplicates: [...total.duplicates, ...(result.duplicates || [])],
+        errors: [...total.errors, ...(result.errors || [])],
+      }),
+      { imported: [], duplicates: [], errors: [] }
+    );
   },
   gridImportFolder: async (path, config = {}) => {
     const { invoke } = await import('@tauri-apps/api/core');

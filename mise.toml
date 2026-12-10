@@ -67,6 +67,13 @@ run = [
     "echo '✅ Desktop build complete!'"
 ]
 
+[tasks."build:android"]
+description = "Build Android APK"
+depends = ["build:web"]
+run = [
+    "cd crates/rustatio-desktop && cargo tauri android build --apk",
+]
+
 [tasks."build:wasm"]
 description = "Build WASM for web version"
 depends = ["install-wasm-pack"]

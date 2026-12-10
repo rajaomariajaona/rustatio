@@ -33,7 +33,7 @@ pub fn install(app: &tauri::App, should_exit: &Arc<AtomicBool>) -> tauri::Result
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub fn install(_app: &mut tauri::App, _should_exit: Arc<AtomicBool>) -> tauri::Result<()> {
+pub fn install(_app: &mut tauri::App, _should_exit: &Arc<AtomicBool>) -> tauri::Result<()> {
     Ok(())
 }
 

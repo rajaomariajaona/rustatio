@@ -83,6 +83,21 @@ Rustatio includes 15 built-in themes across five families. Choose one from **Set
 
 Rustatio runs as a native desktop app or as a self-hosted Docker server with a web UI.
 
+### Android build
+
+Android builds use Tauri's Android target. Install Android Studio with the Android SDK, NDK, and command-line tools, and set `JAVA_HOME`. Install the Tauri CLI with `cargo install tauri-cli --version '^2'`.
+
+From the repository root, initialize the Android project once, then build an APK:
+
+```bash
+cd crates/rustatio-desktop
+cargo tauri android init
+cd ../..
+mise run build:android
+```
+
+The APK is written under `crates/rustatio-desktop/gen/android/app/build/outputs/apk/`.
+
 ### Desktop
 
 Download the latest release for your platform from [Releases](https://github.com/takitsu21/rustatio/releases).
